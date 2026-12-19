@@ -1,0 +1,38 @@
+# Local project settings and private seed data
+.idea/
+*.iml
+/.private/
+
+# Terraform working files, local inputs, state and saved plans
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+tfplan
+tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+credentials.tfrc.json
+
+# Local environment, credentials and generated Redis configuration
+.env
+.env.*
+!.env.example
+.ssh/
+id_rsa
+id_ed25519
+id_ecdsa
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+/terraform/redis/redis.conf

@@ -1,0 +1,83 @@
+.tf_setup: &tf_setup
+  - cd terraform
+  - |
+    export TF_HTTP_ADDRESS="${TF_ADDRESS:?Set TF_ADDRESS to the existing state URL}"
+    export TF_HTTP_USERNAME="${TF_USERNAME:?Set TF_USERNAME}"
+    export TF_HTTP_PASSWORD="${TF_PASSWORD:?Set TF_PASSWORD}"
+    export TF_HTTP_LOCK_ADDRESS="${TF_HTTP_ADDRESS}/lock"
+    export TF_HTTP_UNLOCK_ADDRESS="${TF_HTTP_ADDRESS}/lock"
+    export TF_HTTP_LOCK_METHOD=POST
+    export TF_HTTP_UNLOCK_METHOD=DELETE
+    export TF_HTTP_RETRY_WAIT_MIN=5
+    terraform init -input=false -reconfigure
+
+.before_ssh: &before_ssh
+  - umask 077
+  - mkdir -p ~/.ssh
+  - chmod 700 ~/.ssh
+  - printf '%s' "${SSH_PRIVATE_KEY:?Set SSH_PRIVATE_KEY}" | base64 -d > ~/.ssh/id_ed25519
+  - chmod 600 ~/.ssh/id_ed25519
+  - cp "${SSH_KNOWN_HOSTS:?Set SSH_KNOWN_HOSTS as a file variable}" ~/.ssh/known_hosts
+
+stages:
+  - validate
+  - plan
+  - deploy
+
+tf-validate:
+  image: registry.gitlab.com/gitlab-org/terraform-images/stable:latest
+  stage: validate
+  script:
+    - cd terraform
+    - terraform fmt -check -diff
+    - terraform init -backend=false -input=false
+    - terraform validate
+  rules:
+    - changes:
+        - terraform/**/*
+
+tf-plan:
+  image: registry.gitlab.com/gitlab-org/terraform-images/stable:latest
+  stage: plan
+  dependencies:
+    - tf-validate
+  script:
+    - *before_ssh
+    - *tf_setup
+    - apk --no-cache add jq
+    - alias convert_report="jq -r '([.resource_changes[]?.change.actions?]|flatten)|{\"create\":(map(select(.==\"create\"))|length),\"update\":(map(select(.==\"update\"))|length),\"delete\":(map(select(.==\"delete\"))|length)}'"
+    - terraform plan -input=false -out=plan.tfplan
+    - terraform show -json plan.tfplan | convert_report > ../tfplan.json
+  artifacts:
+    name: plan
+    access: none
+    paths:
+      - terraform/plan.tfplan
+      - tfplan.json
+    reports:
+      terraform: tfplan.json
+    expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+      changes:
+        - terraform/**/*
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - terraform/**/*
+
+tf-apply:
+  image: registry.gitlab.com/gitlab-org/terraform-images/stable:latest
+  stage: deploy
+  dependencies:
+    - tf-plan
+  needs:
+    - job: tf-plan
+      artifacts: true
+  script:
+    - *before_ssh
+    - *tf_setup
+    - terraform apply plan.tfplan
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - terraform/**/*

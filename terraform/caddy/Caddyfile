@@ -1,0 +1,47 @@
+{
+    storage file_system {
+        root /data
+    }
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+{$SITE_HOST} {
+
+    encode gzip
+
+    # /ws → devdojo-service:8080/ws (WebSocket)
+    route /ws* {
+        reverse_proxy devdojo-service:8080 {
+            header_up Authorization {http.request.header.Authorization}
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # /graphql → devdojo-graphql:8080/graphql
+    route /graphql* {
+        reverse_proxy devdojo-service:8080 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # /api → devdojo-rest:8080/api
+    route /api* {
+        reverse_proxy devdojo-service:8080 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # /  → frontend:80
+    route /* {
+        reverse_proxy devdojo-frontend:80 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+}
